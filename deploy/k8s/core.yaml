@@ -1,0 +1,114 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mlflow-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests: {storage: 2Gi}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mlflow
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: mlflow}}
+  template:
+    metadata: {labels: {app: mlflow}}
+    spec:
+      containers:
+        - name: mlflow
+          image: ghcr.io/mlflow/mlflow:v2.17.2
+          command: ["mlflow", "server", "--host", "0.0.0.0", "--port", "5000", "--backend-store-uri", "sqlite:////mlflow/mlflow.db", "--artifacts-destination", "/mlflow/artifacts", "--serve-artifacts"]
+          ports: [{containerPort: 5000}]
+          volumeMounts: [{name: data, mountPath: /mlflow}]
+          readinessProbe: {httpGet: {path: /health, port: 5000}, initialDelaySeconds: 10}
+          livenessProbe: {httpGet: {path: /health, port: 5000}, initialDelaySeconds: 30}
+          resources: {requests: {cpu: 100m, memory: 256Mi}, limits: {cpu: 1, memory: 1Gi}}
+      volumes: [{name: data, persistentVolumeClaim: {claimName: mlflow-data}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: mlflow}
+spec:
+  selector: {app: mlflow}
+  ports: [{port: 5000, targetPort: 5000}]
+---
+apiVersion: batch/v1
+kind: Job
+metadata: {name: train-network-model}
+spec:
+  backoffLimit: 1
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: trainer
+          image: network-quality-insights:local
+          imagePullPolicy: IfNotPresent
+          command: ["sh", "-c"]
+          args:
+            - |
+              until python -c 'import urllib.request; urllib.request.urlopen("http://mlflow:5000/health")'; do sleep 3; done
+              python scripts/train.py
+          env: [{name: MLFLOW_TRACKING_URI, value: http://mlflow:5000}, {name: MODEL_NAME, value: network-drop-predictor}]
+          resources: {requests: {cpu: 200m, memory: 512Mi}, limits: {cpu: "2", memory: 2Gi}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: network-api}
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: network-api}}
+  template:
+    metadata: {labels: {app: network-api}}
+    spec:
+      initContainers:
+        - name: wait-for-model
+          image: network-quality-insights:local
+          imagePullPolicy: IfNotPresent
+          command: ["sh", "-c"]
+          args:
+            - |
+              until python -c 'import mlflow; import mlflow.sklearn; mlflow.set_tracking_uri("http://mlflow:5000"); mlflow.sklearn.load_model("models:/network-drop-predictor@champion")'; do sleep 5; done
+          env: [{name: MLFLOW_TRACKING_URI, value: http://mlflow:5000}]
+      containers:
+        - name: api
+          image: network-quality-insights:local
+          imagePullPolicy: IfNotPresent
+          ports: [{containerPort: 8000}]
+          env: [{name: MLFLOW_TRACKING_URI, value: http://mlflow:5000}, {name: MODEL_NAME, value: network-drop-predictor}, {name: MODEL_ALIAS, value: champion}, {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: http://jaeger:4318}]
+          readinessProbe: {httpGet: {path: /health, port: 8000}, initialDelaySeconds: 10}
+          livenessProbe: {httpGet: {path: /health, port: 8000}, initialDelaySeconds: 20}
+          resources: {requests: {cpu: 100m, memory: 256Mi}, limits: {cpu: 1, memory: 1Gi}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: network-api}
+spec:
+  selector: {app: network-api}
+  ports: [{port: 8000, targetPort: 8000}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: jaeger}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: jaeger}}
+  template:
+    metadata: {labels: {app: jaeger}}
+    spec:
+      containers:
+        - name: jaeger
+          image: jaegertracing/all-in-one:1.62.0
+          env: [{name: COLLECTOR_OTLP_ENABLED, value: "true"}]
+          ports: [{name: ui, containerPort: 16686}, {name: otlp, containerPort: 4318}]
+          resources: {requests: {cpu: 100m, memory: 128Mi}, limits: {cpu: 500m, memory: 512Mi}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: jaeger}
+spec:
+  selector: {app: jaeger}
+  ports: [{name: ui, port: 16686, targetPort: 16686}, {name: otlp, port: 4318, targetPort: 4318}]
