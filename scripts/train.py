@@ -47,9 +47,10 @@ def main() -> None:
 
 def _write_dataset(data):
     import tempfile
-    path = tempfile.NamedTemporaryFile(mode="w", suffix=".csv", delete=False, encoding="utf-8")
-    data.to_csv(path.name, index=False)
-    path.close()
+    with tempfile.NamedTemporaryFile(
+        mode="w", suffix=".csv", delete=False, encoding="utf-8"
+    ) as path:
+        data.to_csv(path.name, index=False)
     return path.name
 
 

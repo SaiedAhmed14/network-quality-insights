@@ -14,7 +14,8 @@ from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
-from prometheus_client import Counter as PromCounter, Histogram, make_asgi_app
+from prometheus_client import Counter as PromCounter
+from prometheus_client import Histogram, make_asgi_app
 from pydantic import BaseModel, Field
 
 MODEL_NAME = os.getenv("MODEL_NAME", "network-drop-predictor")
