@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import numpy as np
 import pandas as pd
@@ -22,7 +22,7 @@ def generate_sessions(n: int = 50_000, seed: int = 42) -> pd.DataFrame:
     logit = -3.8 + 0.009 * latency - 0.005 * throughput + region_penalty + operator_penalty
     probability = 1.0 / (1.0 + np.exp(-logit))
     dropped = rng.binomial(1, probability)
-    start = datetime.now(timezone.utc) - timedelta(days=30)
+    start = datetime.now(UTC) - timedelta(days=30)
     timestamps = start + pd.to_timedelta(rng.integers(0, 30 * 24 * 3600, n), unit="s")
     return pd.DataFrame({
         "timestamp": timestamps.astype(str), "region": region, "operator": operator,
