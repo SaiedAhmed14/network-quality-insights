@@ -3,8 +3,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 PYTHONPATH=/
 WORKDIR /srv
 RUN addgroup --system app && adduser --system --ingroup app app
 COPY pyproject.toml ./
-RUN pip install --no-cache-dir --upgrade "pip" "setuptools>=68" "wheel>=0.46.2" "jaraco.context>=6.1.0" \
-    && pip install --no-cache-dir .
+RUN python -m pip install --no-cache-dir --upgrade "pip" "setuptools>=78.1.1" "wheel>=0.46.2" "jaraco.context>=6.1.0" \
+    && python -c "import setuptools; assert tuple(map(int, setuptools.__version__.split('.')[:2])) >= (78, 1), setuptools.__version__" \
+    && python -m pip install --no-cache-dir .
 COPY app ./app
 COPY scripts ./scripts
 USER app
